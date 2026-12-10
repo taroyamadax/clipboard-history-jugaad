@@ -5,9 +5,21 @@
 
 [English](README.md) | **日本語**
 
-![Screenshot](screenshot.png)
+**メインウィンドウ**
 
-![Settings](screenshot-settings.png)
+<img src="screenshot.png" width="500">
+
+**設定ダイアログ**
+
+<img src="screenshot-settings.png" width="350">
+
+**メモのツールチップ（Type列にホバー）**
+
+<img src="screenshot-memo-tooltip.png" width="500">
+
+**メモ編集ダイアログ（Ctrl+E）**
+
+<img src="screenshot-edit-memo.png" width="350">
 
 「Jugaad（जुगाड़）」はヒンディー語で「ありもので賢く作った応急の工夫」という意味。
 このツールもまさにそんな感じで作りました。
@@ -45,6 +57,7 @@ Winキーのないコンパクトキーボードを使っている人、検索�
     - URL: 🔗 + ドメイン/パス
 - ピン留め / 削除 / コピー / 貼り付け、フォルダ/ファイル/URLには **Open** も
 - **Open** はシェル起動: フォルダ→Explorer、ファイル→既定アプリ、URL→既定ブラウザ
+- **メモ機能** — 各クリップに説明メモを追加可能。Type列にホバーするとツールチップで表示（JSワンライナー等の用途を記録するのに便利）
 - 履歴は `history.json` に永続化
 - **自動パージ**: ピンなしで1日（設定可能）経過した項目は起動時＋1時間ごとに自動削除（ピンは無期限保持）
 - **Settings** ボタンでスクリプト編集なしに設定変更可能:
@@ -108,6 +121,7 @@ Winキーのないコンパクトキーボードを使っている人、検索�
 | `Ctrl+C` | 選択項目をクリップボードにコピー（貼り付けなし） |
 | `Ctrl+O` | 選択のフォルダ/ファイル/URLを開く |
 | `Ctrl+P` | ピン留め/解除 |
+| `Ctrl+E` | 選択項目のメモを編集 |
 | `Del` | 削除 |
 | `Esc` | 閉じる |
 

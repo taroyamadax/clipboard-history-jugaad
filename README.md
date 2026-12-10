@@ -5,9 +5,21 @@
 A small, compact clipboard-history popup written in **AutoHotkey v2**,
 inspired by the old (small-window) version of *Clipboard History Mini*.
 
-![Screenshot](screenshot.png)
+**Main window**
 
-![Settings](screenshot-settings.png)
+<img src="screenshot.png" width="500">
+
+**Settings dialog**
+
+<img src="screenshot-settings.png" width="350">
+
+**Memo tooltip (hover over Type column)**
+
+<img src="screenshot-memo-tooltip.png" width="500">
+
+**Edit Memo dialog (Ctrl+E)**
+
+<img src="screenshot-edit-memo.png" width="350">
 
 "Jugaad" (जुगाड़) is Hindi for a clever, make-do fix built from whatever is at
 hand — which is exactly what this tool is.
@@ -47,6 +59,8 @@ faster search and offline-only history, this tool is for you.
 - Pin, delete, copy, paste — plus **Open** for folder / file / URL clips
 - **Open** launches the shell: folders in Explorer, files in their default
   app, URLs in the default browser
+- **Memo** — add a note to any clip; shown as a tooltip when hovering over the
+  Type column (useful for remembering what a cryptic code snippet does)
 - History persisted to `history.json` next to the script
 - **Auto-expiry**: non-pinned items older than 1 day (configurable) are deleted
   at startup and hourly thereafter (pinned items are kept forever)
@@ -113,6 +127,7 @@ Right-click the tray icon:
 | `Ctrl+C`      | copy selected item to clipboard (no paste)  |
 | `Ctrl+O`      | open selected folder / file / URL           |
 | `Ctrl+P`      | pin / unpin selected item                   |
+| `Ctrl+E`      | edit memo for selected item                 |
 | `Del`         | delete selected item                        |
 | `Esc`         | close the popup                             |
 

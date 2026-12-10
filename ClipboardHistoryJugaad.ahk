@@ -203,7 +203,7 @@ AddItem(text) {
             return
         }
     }
-    History.InsertAt(1, { text: text, time: A_NowUTC, pinned: false })
+    History.InsertAt(1, { text: text, time: A_NowUTC, pinned: false, memo: "" })
     while (History.Length > CFG.maxItems) {
         removed := false
         loop History.Length {
@@ -312,6 +312,14 @@ BuildGui() {
     MainGui.OnEvent("Escape", (*) => HideWindow())
     MainGui.OnEvent("Close",  (*) => HideWindow())
     MainGui.OnEvent("Size",   GuiResized)
+
+    ; Enable InfoTip for ListView (shows tooltip on hover over Type column)
+    ; LVM_SETEXTENDEDLISTVIEWSTYLE = 0x1036, LVS_EX_INFOTIP = 0x400
+    ; Note: InfoTip only fires on column 0 (Type) in standard ListView.
+    ; When memo is set, it shows on Type column hover; otherwise Windows shows truncated content.
+    SendMessage(0x1036, 0x400, 0x400, ItemLV)
+    ; Register WM_NOTIFY handler for LVN_GETINFOTIP
+    OnMessage(0x4E, LVNotifyHandler)
 
     SetActiveButton()
 }
@@ -592,7 +600,9 @@ SaveHistory() {
         ; Use string concatenation instead of Format() to avoid {{ double-brace issue
         ; Format()'s {{ does NOT escape to { in AHK v2 - it outputs {{ literally!
         pinnedStr := it.pinned ? "true" : "false"
-        parts.Push('{"text":' . JsonStr(it.text) . ',"time":"' . it.time . '","pinned":' . pinnedStr . '}')
+        ; Include memo field (empty string if not set)
+        memoVal := it.HasProp("memo") ? it.memo : ""
+        parts.Push('{"text":' . JsonStr(it.text) . ',"time":"' . it.time . '","pinned":' . pinnedStr . ',"memo":' . JsonStr(memoVal) . '}')
     }
     json := "[" JoinArr(parts, ",") "]"
     try FileDelete(CFG.saveFile)
@@ -663,7 +673,31 @@ ParseHistory(raw) {
             vstart := pkey + StrLen('"pinned":')
             pinned := (SubStr(raw, vstart, 4) = "true")
         }
-        History.Push({ text: text, time: time, pinned: pinned })
+        ; --- read "memo":"..." (optional, may not exist in old records) ---
+        memo := ""
+        mkey := InStr(raw, '"memo":"', , i)
+        if (mkey) {
+            mstart := mkey + StrLen('"memo":"')
+            ; Parse the escaped string value (same logic as text parsing)
+            mi := mstart
+            while (mi <= StrLen(raw)) {
+                mc := SubStr(raw, mi, 1)
+                if (mc = "\") {
+                    mnxt := SubStr(raw, mi + 1, 1)
+                    memo .= (mnxt = "n") ? "`n"
+                         : (mnxt = "r") ? "`r"
+                         : (mnxt = "t") ? "`t"
+                         : mnxt
+                    mi += 2
+                    continue
+                }
+                if (mc = '"')
+                    break
+                memo .= mc
+                mi++
+            }
+        }
+        History.Push({ text: text, time: time, pinned: pinned, memo: memo })
         ; CRITICAL: always advance past this record so the loop terminates
         pos := i
     }
@@ -970,6 +1004,66 @@ DeleteSelected() {
     RefreshList()
 }
 
+; Edit the memo of the selected item.
+EditMemo() {
+    idx := SelectedHistoryIndex()
+    if (!idx)
+        return
+    global History, MainGui
+    
+    it := History[idx]
+    currentMemo := it.HasProp("memo") ? it.memo : ""
+    
+    ; Create a simple edit dialog
+    eg := Gui("+Owner" MainGui.Hwnd " +ToolWindow", "Edit Memo")
+    eg.SetFont("s9", "Segoe UI")
+    
+    ; Show a preview of the item (first 80 chars)
+    preview := it.text
+    preview := StrReplace(preview, "`r`n", " ")
+    preview := StrReplace(preview, "`r", " ")
+    preview := StrReplace(preview, "`n", " ")
+    if (StrLen(preview) > 80)
+        preview := SubStr(preview, 1, 77) "..."
+    eg.Add("Text", "w350", "Item: " preview)
+    
+    eg.Add("Text", "xm y+10", "Memo (shown on hover):")
+    editMemo := eg.Add("Edit", "xm y+5 w350 h60 vMemoText", currentMemo)
+    
+    ; Buttons
+    eg.Add("Button", "xm y+15 w80 Default", "Save").OnEvent("Click", (*) => SaveMemoAndClose(eg, idx))
+    eg.Add("Button", "x+10 yp w80", "Clear").OnEvent("Click", (*) => (editMemo.Value := ""))
+    eg.Add("Button", "x+10 yp w80", "Cancel").OnEvent("Click", (*) => eg.Destroy())
+    
+    eg.OnEvent("Escape", (*) => eg.Destroy())
+    eg.OnEvent("Close", (*) => eg.Destroy())
+    
+    ; Show centered on the main window
+    MainGui.GetPos(&mx, &my, &mw, &mh)
+    eg.Show("Hide")
+    eg.GetPos(, , &ew, &eh)
+    ex := mx + (mw - ew) // 2
+    ey := my + (mh - eh) // 2
+    eg.Show(Format("x{1} y{2}", ex, ey))
+    editMemo.Focus()
+}
+
+; Save memo from the dialog and close it.
+SaveMemoAndClose(eg, idx) {
+    global History
+    saved := eg.Submit()
+    
+    if (idx < 1 || idx > History.Length)
+        return
+    
+    History[idx].memo := saved.MemoText
+    SaveHistory()
+    RefreshList()
+    
+    ToolTip("Memo saved")
+    SetTimer(() => ToolTip(), -1000)
+}
+
 ; ===========================================================================
 ;  Context menu + list hotkeys
 ; ===========================================================================
@@ -991,6 +1085,7 @@ ShowItemMenu(lv, item, isRightClick, x, y) {
     m.Add()
     pinLabel := (idx && History[idx].pinned) ? "Unpin`tCtrl+P" : "Pin`tCtrl+P"
     m.Add(pinLabel,            (*) => TogglePinSelected())
+    m.Add("Edit Memo...`tCtrl+E", (*) => EditMemo())
     m.Add("Delete`tDel",       (*) => DeleteSelected())
     m.Show()
 }
@@ -1004,6 +1099,93 @@ LVHeaderClick(lv, col) {
     }
 }
 
+; ---------------------------------------------------------------------------
+;  WM_NOTIFY handler for ListView InfoTip (hover tooltip showing memo)
+; ---------------------------------------------------------------------------
+; LVN_GETINFOTIP notification: Windows asks us for the tooltip text.
+; If the item has a memo, show it regardless of which column is hovered.
+; If no memo, let Windows show its default (truncated cell content for long cells).
+LVNotifyHandler(wParam, lParam, msg, hwnd) {
+    global ItemLV, Filtered, History
+    
+    ; Check if this notification is from our ListView
+    nmhdrHwnd := NumGet(lParam, 0, "Ptr")
+    try {
+        if (nmhdrHwnd != ItemLV.Hwnd)
+            return
+    } catch
+        return
+    
+    ; Get notification code
+    ; NMHDR: hwndFrom (Ptr), idFrom (UPtr), code (Int)
+    codeOffset := A_PtrSize * 2
+    code := NumGet(lParam, codeOffset, "Int")
+    
+    ; LVN_GETINFOTIPW = -158 (Unicode), LVN_GETINFOTIPA = -157 (ANSI)
+    if (code != -158 && code != -157)
+        return
+    
+    ; NMLVGETINFOTIP structure layout (after NMHDR):
+    ; For 64-bit:
+    ;   NMHDR: 24 bytes (8 + 8 + 4 + 4padding)
+    ;   dwFlags: 4 bytes (offset 24)
+    ;   padding: 4 bytes
+    ;   pszText: 8 bytes (offset 32)
+    ;   cchTextMax: 4 bytes (offset 40)
+    ;   iItem: 4 bytes (offset 44)
+    ;   iSubItem: 4 bytes (offset 48)
+    ;   lParam: 8 bytes (offset 52, with padding at 56)
+    ; For 32-bit:
+    ;   NMHDR: 12 bytes (4 + 4 + 4)
+    ;   dwFlags: 4 bytes (offset 12)
+    ;   pszText: 4 bytes (offset 16)
+    ;   cchTextMax: 4 bytes (offset 20)
+    ;   iItem: 4 bytes (offset 24)
+    ;   iSubItem: 4 bytes (offset 28)
+    
+    if (A_PtrSize = 8) {
+        pszText := NumGet(lParam, 32, "Ptr")
+        cchTextMax := NumGet(lParam, 40, "Int")
+        iItem := NumGet(lParam, 44, "Int")
+        ; iSubItem := NumGet(lParam, 48, "Int")  ; not used - we show memo on any column
+    } else {
+        pszText := NumGet(lParam, 16, "Ptr")
+        cchTextMax := NumGet(lParam, 20, "Int")
+        iItem := NumGet(lParam, 24, "Int")
+        ; iSubItem := NumGet(lParam, 28, "Int")  ; not used
+    }
+    
+    ; Convert to 1-based row number
+    row := iItem + 1
+    if (row < 1 || row > Filtered.Length)
+        return
+    
+    ; Get the History item
+    idx := Filtered[row]
+    if (!idx || idx > History.Length)
+        return
+    
+    it := History[idx]
+    
+    ; Get memo (empty string if not set)
+    memo := it.HasProp("memo") ? it.memo : ""
+    
+    ; If memo is empty, let Windows show the default (truncated cell content)
+    if (memo = "")
+        return
+    
+    ; We have a memo - write it to the buffer (overrides Windows default)
+    if (!pszText || cchTextMax < 2)
+        return
+    
+    ; Truncate memo if too long (leave room for null terminator)
+    if (StrLen(memo) >= cchTextMax)
+        memo := SubStr(memo, 1, cchTextMax - 1)
+    
+    ; Write the memo to the buffer (UTF-16 for Unicode notification)
+    StrPut(memo, pszText, cchTextMax, "UTF-16")
+}
+
 ; List-scoped hotkeys, active only while the main window is the active window
 ; AND the search box does NOT have focus. Excluding the search box lets IME
 ; composition (and its confirming Enter) pass through untouched, so finishing
@@ -1013,6 +1195,7 @@ Enter::PasteSelected()
 ^c::CopySelected()
 ^o::OpenSelected()
 ^p::TogglePinSelected()
+^e::EditMemo()
 Del::DeleteSelected()
 #HotIf
 
